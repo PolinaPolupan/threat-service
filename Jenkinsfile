@@ -101,6 +101,39 @@ stage('Health Check') {
     }
 }
 
+        stage('Performance Test') {
+            steps {
+                sh '''
+                    rm -rf performance/results
+                    mkdir -p performance/results
+
+                    docker run --rm \
+                        -v jenkins_jenkins_home:/jenkins_home \
+                        -w /jenkins_home/workspace/threat-service-pipeline \
+                        alpine/jmeter:5.6.3 \
+                        -n \
+                        -t performance/threat-service.jmx \
+                        -JBASE_URL=http://192.168.1.5:8080 \
+                        -l performance/results/results.jtl \
+                        -e \
+                        -o performance/results/report
+
+                    docker run --rm \
+                        -v jenkins_jenkins_home:/jenkins_home \
+                        -w /jenkins_home/workspace/threat-service-pipeline \
+                        python:3.13-alpine \
+                        python performance/scripts/check_results.py \
+                        performance/results/results.jtl
+                '''
+            }
+
+            post {
+                always {
+                    archiveArtifacts artifacts: 'performance/results/**', allowEmptyArchive: true, fingerprint: true
+                }
+            }
+        }
+
     }
 post {
     failure {
