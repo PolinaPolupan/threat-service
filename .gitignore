@@ -16,3 +16,7 @@ coverage.html
 .idea/
 .vscode/
 .DS_Store
+
+# JMeter generated results
+performance/results/
+jmeter.log
