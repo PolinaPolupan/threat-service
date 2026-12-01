@@ -34,6 +34,22 @@ pipeline {
             }
         }
 
+        stage('Security Scan') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v trivy_cache:/root/.cache/ \
+                        aquasec/trivy:0.58.2 \
+                        image \
+                        --scanners vuln \
+                        --severity CRITICAL \
+                        --exit-code 1 \
+                        ${IMAGE_NAME}:${GIT_COMMIT}
+                '''
+            }
+        }
+
         stage('Publish') {
             steps {
                 withCredentials([usernamePassword(
