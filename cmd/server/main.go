@@ -18,6 +18,7 @@ import (
 	"threat-service/internal/validation"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"threat-service/internal/metrics"
 )
 
 func main() {
@@ -63,7 +64,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           corsMiddleware(mux),
+		Handler:           corsMiddleware(metrics.HTTPMiddleware(mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
