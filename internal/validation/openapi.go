@@ -45,6 +45,11 @@ func NewMiddleware(spec *openapi3.T) (func(http.Handler) http.Handler, error) {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
+			if r.URL.Path == "/metrics" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			routeRequest := r.Clone(r.Context())
 			routeRequest.Host = serverURL.Host
 
