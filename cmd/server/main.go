@@ -16,6 +16,8 @@ import (
 	"threat-service/internal/repository"
 	"threat-service/internal/service"
 	"threat-service/internal/validation"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
@@ -56,6 +58,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handler.HealthHandler)
+	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.Handle("/", middleware(router))
 
 	server := &http.Server{
