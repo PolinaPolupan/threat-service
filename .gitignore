@@ -20,3 +20,6 @@ coverage.html
 # JMeter generated results
 performance/results/
 jmeter.log
+
+# Database backups
+backups/
