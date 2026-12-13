@@ -95,7 +95,7 @@ pipeline {
 
                     sh '''
                         ssh -i "$SSH_KEY" \
-                            "$SSH_USER@192.168.1.5" \
+                            "$SSH_USER@192.168.1.6" \
                             "cd ~/threat-service-deploy && \
                              sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=${GIT_COMMIT}/' .env && \
                              docker compose --env-file .env -f docker-compose.deploy.yml pull app && \
