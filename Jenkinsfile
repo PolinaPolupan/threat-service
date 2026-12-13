@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -52,11 +51,13 @@ pipeline {
 
         stage('Publish') {
             steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'ghcr-credentials',
-                    usernameVariable: 'GHCR_USER',
-                    passwordVariable: 'GHCR_TOKEN'
-                )]) {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'ghcr-credentials',
+                        usernameVariable: 'GHCR_USER',
+                        passwordVariable: 'GHCR_TOKEN'
+                    )
+                ]) {
                     sh '''
                         set +x
                         echo "$GHCR_TOKEN" | docker login ghcr.io \
@@ -70,52 +71,67 @@ pipeline {
             }
         }
 
+        stage('Deploy') {
+            steps {
+                sh 'rm -f .deploy_started'
 
-stage('Deploy') {
-    steps {
-    sh 'rm -f .deploy_started'
-        withCredentials([sshUserPrivateKey(
-            credentialsId: 'deploy-ssh-key',
-            keyFileVariable: 'SSH_KEY',
-            usernameVariable: 'SSH_USER'
-        )]) {
-            sh '''
-                ssh -i "$SSH_KEY" \
-                    "$SSH_USER@192.168.1.5" \
-                    "cd ~/threat-service-deploy && \
-                     grep '^IMAGE_TAG=' .env > .previous_image"
-            '''
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'deploy-ssh-key',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+                    sh '''
+                        ssh -i "$SSH_KEY" \
+                            "$SSH_USER@192.168.1.5" \
+                            "cd ~/threat-service-deploy && \
+                             grep '^IMAGE_TAG=' .env > .previous_image"
+                    '''
 
-            script {
-                writeFile file: '.deploy_started', text: 'true'
+                    script {
+                        writeFile file: '.deploy_started', text: 'true'
+                    }
+
+                    sh '''
+                        ssh -i "$SSH_KEY" \
+                            "$SSH_USER@192.168.1.5" \
+                            "cd ~/threat-service-deploy && \
+                             sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=${GIT_COMMIT}/' .env && \
+                             docker compose --env-file .env -f docker-compose.deploy.yml pull app && \
+                             docker compose --env-file .env -f docker-compose.deploy.yml up -d"
+                    '''
+                }
             }
+        }
 
-            sh '''
-                ssh -i "$SSH_KEY" \
-                    "$SSH_USER@192.168.1.5" \
-                    "cd ~/threat-service-deploy && \
-                     sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=${GIT_COMMIT}/' .env && \
-                     docker compose --env-file .env -f docker-compose.deploy.yml pull app && \
-                     docker compose --env-file .env -f docker-compose.deploy.yml up -d"
-            '''
+        stage('Health Check') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'deploy-ssh-key',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+                    sh '''
+                        ssh -i "$SSH_KEY" \
+                            "$SSH_USER@192.168.1.5" \
+                            'i=0
+                             while [ "$i" -lt 30 ]; do
+                                 curl -fsS http://localhost:8080/health && {
+                                     echo "Health check passed"
+                                     exit 0
+                                 }
+                                 i=$((i + 1))
+                                 sleep 2
+                             done
+                             echo "Health check failed"
+                             exit 1'
+                    '''
+                }
+            }
         }
-    }
-}
-stage('Health Check') {
-    steps {
-        withCredentials([sshUserPrivateKey(
-            credentialsId: 'deploy-ssh-key',
-            keyFileVariable: 'SSH_KEY',
-            usernameVariable: 'SSH_USER'
-        )]) {
-            sh '''
-    ssh -i "$SSH_KEY" \
-        "$SSH_USER@192.168.1.5" \
-        'i=0; while [ "$i" -lt 30 ]; do curl -fsS http://localhost:8080/health && { echo "Health check passed"; exit 0; }; i=$((i + 1)); sleep 2; done; echo "Health check failed"; exit 1'
-'''
-        }
-    }
-}
 
         stage('Performance Test') {
             steps {
@@ -145,52 +161,59 @@ stage('Health Check') {
 
             post {
                 always {
-                    archiveArtifacts artifacts: 'performance/results/**', allowEmptyArchive: true, fingerprint: true
+                    archiveArtifacts(
+                        artifacts: 'performance/results/**',
+                        allowEmptyArchive: true,
+                        fingerprint: true
+                    )
                 }
             }
         }
-
     }
-post {
-    failure {
-        script {
-            if (fileExists('.deploy_started')) {
-                echo 'Deployment failed. Rolling back...'
 
-                withCredentials([sshUserPrivateKey(
-                    credentialsId: 'deploy-ssh-key',
-                    keyFileVariable: 'SSH_KEY',
-                    usernameVariable: 'SSH_USER'
-                )]) {
-		sh '''
-    ssh -i "$SSH_KEY" \
-        "$SSH_USER@192.168.1.5" \
-'set -e
-         cd ~/threat-service-deploy
-         test -s .previous_image
-         grep -v "^IMAGE_TAG=" .env > .env.tmp
-         cat .previous_image >> .env.tmp
-         mv .env.tmp .env
-         docker compose --env-file .env -f docker-compose.deploy.yml pull app
-         docker compose --env-file .env -f docker-compose.deploy.yml up -d
-         i=0
-         while [ "$i" -lt 30 ]; do
-             if curl -fsS http://localhost:8080/health; then
-                 echo "Rollback health check passed"
-                 exit 0
-             fi
-             i=$((i + 1))
-             sleep 2
-         done
-         echo "Rollback health check failed"
-         exit 1'
-'''
+    post {
+        failure {
+            script {
+                if (fileExists('.deploy_started')) {
+                    echo 'Deployment failed. Rolling back...'
+
+                    withCredentials([
+                        sshUserPrivateKey(
+                            credentialsId: 'deploy-ssh-key',
+                            keyFileVariable: 'SSH_KEY',
+                            usernameVariable: 'SSH_USER'
+                        )
+                    ]) {
+                        sh '''
+                            ssh -i "$SSH_KEY" \
+                                "$SSH_USER@192.168.1.5" \
+                                'set -e
+                                 cd ~/threat-service-deploy
+                                 test -s .previous_image
+                                 grep -v "^IMAGE_TAG=" .env > .env.tmp
+                                 cat .previous_image >> .env.tmp
+                                 mv .env.tmp .env
+                                 docker compose --env-file .env -f docker-compose.deploy.yml pull app
+                                 docker compose --env-file .env -f docker-compose.deploy.yml up -d
+
+                                 i=0
+                                 while [ "$i" -lt 30 ]; do
+                                     if curl -fsS http://localhost:8080/health; then
+                                         echo "Rollback health check passed"
+                                         exit 0
+                                     fi
+                                     i=$((i + 1))
+                                     sleep 2
+                                 done
+
+                                 echo "Rollback health check failed"
+                                 exit 1'
+                        '''
+                    }
+                } else {
+                    echo 'Deployment did not start. Rollback is not required.'
                 }
-            } else {
-                echo 'Deployment did not start. Rollback is not required.'
             }
         }
     }
 }
-}
-
