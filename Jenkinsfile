@@ -76,17 +76,18 @@ pipeline {
         sh 'rm -f .deploy_started'
 
         withCredentials([
-            file(credentialsId: 'SSH_KEY', variable: 'SSH_KEY')
-        ]) {
-            sh '''
-                ssh -vvv \
-                    -o StrictHostKeyChecking=yes \
-                    -o UserKnownHostsFile=/var/jenkins_home/.ssh/known_hosts \
-                    -i "$SSH_KEY" \
-                    polina@192.168.1.6 \
-                    "hostname"
-            '''
-        }
+    sshUserPrivateKey(
+        credentialsId: 'deploy-ssh-key',
+        keyFileVariable: 'SSH_KEY',
+        usernameVariable: 'SSH_USER'
+    )
+]) {
+    sh '''
+        ssh -i "$SSH_KEY" \
+            "$SSH_USER@192.168.1.6" \
+            "hostname"
+    '''
+}
     }
 }
 
