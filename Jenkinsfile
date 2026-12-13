@@ -72,38 +72,23 @@ pipeline {
         }
 
         stage('Deploy') {
-            steps {
-                sh 'rm -f .deploy_started'
+    steps {
+        sh 'rm -f .deploy_started'
 
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'deploy-ssh-key',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'SSH_USER'
-                    )
-                ]) {
-                    sh '''
-                        ssh -i "$SSH_KEY" \
-                            "$SSH_USER@192.168.1.6" \
-                            "cd ~/threat-service-deploy && \
-                             grep '^IMAGE_TAG=' .env > .previous_image"
-                    '''
-
-                    script {
-                        writeFile file: '.deploy_started', text: 'true'
-                    }
-
-                    sh '''
-                        ssh -i "$SSH_KEY" \
-                            "$SSH_USER@192.168.1.6" \
-                            "cd ~/threat-service-deploy && \
-                             sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=${GIT_COMMIT}/' .env && \
-                             docker compose --env-file .env -f docker-compose.deploy.yml pull app && \
-                             docker compose --env-file .env -f docker-compose.deploy.yml up -d"
-                    '''
-                }
-            }
+        withCredentials([
+            file(credentialsId: 'SSH_KEY', variable: 'SSH_KEY')
+        ]) {
+            sh '''
+                ssh -vvv \
+                    -o StrictHostKeyChecking=yes \
+                    -o UserKnownHostsFile=/var/jenkins_home/.ssh/known_hosts \
+                    -i "$SSH_KEY" \
+                    polina@192.168.1.6 \
+                    "hostname"
+            '''
         }
+    }
+}
 
         stage('Health Check') {
             steps {
