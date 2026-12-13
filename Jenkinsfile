@@ -83,7 +83,10 @@ pipeline {
     )
 ]) {
     sh '''
-        ssh -i "$SSH_KEY" \
+        ssh -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=/var/jenkins_home/.ssh/known_hosts \
+            -i "$SSH_KEY" \
             "$SSH_USER@192.168.1.6" \
             "hostname"
     '''
