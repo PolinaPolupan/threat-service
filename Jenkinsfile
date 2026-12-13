@@ -1,8 +1,12 @@
+
 pipeline {
     agent any
 
     environment {
         IMAGE_NAME = 'ghcr.io/polinapolupan/threat-service'
+        DEPLOY_HOST = '192.168.1.6'
+        DEPLOY_DIR = '~/threat-service-deploy'
+        SSH_OPTIONS = '-o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/var/jenkins_home/.ssh/known_hosts'
     }
 
     stages {
@@ -72,27 +76,51 @@ pipeline {
         }
 
         stage('Deploy') {
-    steps {
-        sh 'rm -f .deploy_started'
+            steps {
+                sh 'rm -f .deploy_started'
 
-        withCredentials([
-    sshUserPrivateKey(
-        credentialsId: 'deploy-ssh-key',
-        keyFileVariable: 'SSH_KEY',
-        usernameVariable: 'SSH_USER'
-    )
-]) {
-    sh '''
-        ssh -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile=/var/jenkins_home/.ssh/known_hosts \
-            -i "$SSH_KEY" \
-            "$SSH_USER@192.168.1.6" \
-            "hostname"
-    '''
-}
-    }
-}
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'deploy-ssh-key',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+                    // Save the currently deployed image tag.
+                    sh '''
+                        ssh $SSH_OPTIONS \
+                            -i "$SSH_KEY" \
+                            "$SSH_USER@$DEPLOY_HOST" \
+                            "cd $DEPLOY_DIR && grep '^IMAGE_TAG=' .env > .previous_image && test -s .previous_image"
+                    '''
+
+                    // From this point, a failed deployment requires rollback.
+                    sh 'touch .deploy_started'
+
+                    // Update the image tag and deploy.
+                    sh '''
+                        ssh $SSH_OPTIONS \
+                            -i "$SSH_KEY" \
+                            "$SSH_USER@$DEPLOY_HOST" \
+                            "bash -s -- '$GIT_COMMIT'" <<'REMOTE'
+set -e
+
+cd ~/threat-service-deploy
+
+NEW_TAG="$1"
+
+awk '!/^IMAGE_TAG=/' .env > .env.tmp
+printf 'IMAGE_TAG=%s\\n' "$NEW_TAG" >> .env.tmp
+mv .env.tmp .env
+
+docker compose --env-file .env -f docker-compose.deploy.yml pull app
+docker compose --env-file .env -f docker-compose.deploy.yml up -d
+
+REMOTE
+                    '''
+                }
+            }
+        }
 
         stage('Health Check') {
             steps {
@@ -104,21 +132,27 @@ pipeline {
                     )
                 ]) {
                     sh '''
-                        ssh -i "$SSH_KEY" \
-                            "$SSH_USER@192.168.1.6" \
+                        ssh $SSH_OPTIONS \
+                            -i "$SSH_KEY" \
+                            "$SSH_USER@$DEPLOY_HOST" \
                             'i=0
                              while [ "$i" -lt 30 ]; do
-                                 curl -fsS http://localhost:8080/health && {
+                                 if curl -fsS http://localhost:8080/health; then
                                      echo "Health check passed"
                                      exit 0
-                                 }
+                                 fi
+
                                  i=$((i + 1))
                                  sleep 2
                              done
+
                              echo "Health check failed"
                              exit 1'
                     '''
                 }
+
+                // Deployment is healthy; don't roll it back for later test failures.
+                sh 'rm -f .deploy_started'
             }
         }
 
@@ -164,7 +198,7 @@ pipeline {
         failure {
             script {
                 if (fileExists('.deploy_started')) {
-                    echo 'Deployment failed. Rolling back...'
+                    echo 'Deployment or health check failed. Rolling back...'
 
                     withCredentials([
                         sshUserPrivateKey(
@@ -174,14 +208,19 @@ pipeline {
                         )
                     ]) {
                         sh '''
-                            ssh -i "$SSH_KEY" \
-                                "$SSH_USER@192.168.1.6" \
+                            ssh $SSH_OPTIONS \
+                                -i "$SSH_KEY" \
+                                "$SSH_USER@$DEPLOY_HOST" \
                                 'set -e
+
                                  cd ~/threat-service-deploy
+
                                  test -s .previous_image
-                                 grep -v "^IMAGE_TAG=" .env > .env.tmp
+
+                                 awk "!/^IMAGE_TAG=/" .env > .env.tmp
                                  cat .previous_image >> .env.tmp
                                  mv .env.tmp .env
+
                                  docker compose --env-file .env -f docker-compose.deploy.yml pull app
                                  docker compose --env-file .env -f docker-compose.deploy.yml up -d
 
@@ -191,6 +230,7 @@ pipeline {
                                          echo "Rollback health check passed"
                                          exit 0
                                      fi
+
                                      i=$((i + 1))
                                      sleep 2
                                  done
@@ -200,7 +240,7 @@ pipeline {
                         '''
                     }
                 } else {
-                    echo 'Deployment did not start. Rollback is not required.'
+                    echo 'Deployment did not start or deployment already passed health check. Rollback is not required.'
                 }
             }
         }
