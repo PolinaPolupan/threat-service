@@ -84,7 +84,7 @@ pipeline {
                 ]) {
                     sh '''
                         ssh -i "$SSH_KEY" \
-                            "$SSH_USER@192.168.1.5" \
+                            "$SSH_USER@192.168.1.6" \
                             "cd ~/threat-service-deploy && \
                              grep '^IMAGE_TAG=' .env > .previous_image"
                     '''
@@ -116,7 +116,7 @@ pipeline {
                 ]) {
                     sh '''
                         ssh -i "$SSH_KEY" \
-                            "$SSH_USER@192.168.1.5" \
+                            "$SSH_USER@192.168.1.6" \
                             'i=0
                              while [ "$i" -lt 30 ]; do
                                  curl -fsS http://localhost:8080/health && {
@@ -145,7 +145,7 @@ pipeline {
                         alpine/jmeter:5.6.3 \
                         -n \
                         -t performance/threat-service.jmx \
-                        -JBASE_URL=http://192.168.1.5:8080 \
+                        -JBASE_URL=http://192.168.1.6:8080 \
                         -l performance/results/results.jtl \
                         -e \
                         -o performance/results/report
@@ -186,7 +186,7 @@ pipeline {
                     ]) {
                         sh '''
                             ssh -i "$SSH_KEY" \
-                                "$SSH_USER@192.168.1.5" \
+                                "$SSH_USER@192.168.1.6" \
                                 'set -e
                                  cd ~/threat-service-deploy
                                  test -s .previous_image
