@@ -86,7 +86,6 @@ pipeline {
                         usernameVariable: 'SSH_USER'
                     )
                 ]) {
-                    // Save the currently deployed image tag.
                     sh '''
                         ssh $SSH_OPTIONS \
                             -i "$SSH_KEY" \
@@ -94,10 +93,8 @@ pipeline {
                             "cd $DEPLOY_DIR && grep '^IMAGE_TAG=' .env > .previous_image && test -s .previous_image"
                     '''
 
-                    // From this point, a failed deployment requires rollback.
                     sh 'touch .deploy_started'
 
-                    // Update the image tag and deploy.
                     sh '''
                         ssh $SSH_OPTIONS \
                             -i "$SSH_KEY" \
@@ -151,7 +148,6 @@ REMOTE
                     '''
                 }
 
-                // Deployment is healthy; don't roll it back for later test failures.
                 sh 'rm -f .deploy_started'
             }
         }
